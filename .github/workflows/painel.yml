@@ -1,0 +1,42 @@
+name: Painel
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 8 * * 1" # segunda-feira, 5h23 em Sergipe
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  painel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+      url: ${{ steps.publicar.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      # Só troca a página se todos os totais conferirem com o painel da CGU.
+      - name: Atualizar com os dados da CGU
+        if: github.event_name != 'push'
+        run: |
+          W=$(mktemp -d)
+          npm install --silent --prefix "$W" playwright-core@1
+          node rotina/extrair.js "$W" "$W/bruto.json"
+          python3 -I rotina/montar.py "$W/bruto.json" rotina/modelo.html "$W/index.html"
+          cp "$W/index.html" "$W/index_resumo.json" site/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site
+          git diff --cached --quiet || { git commit -m "Atualiza os dados do painel"; git push; }
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: publicar
+        uses: actions/deploy-pages@v5
